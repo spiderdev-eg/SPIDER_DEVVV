@@ -1,0 +1,76 @@
+name: save-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Restore SPIDER files from GitHub
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $repoUrl = "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          if (Test-Path "C:\SPIDER") { Remove-Item -Recurse -Force "C:\SPIDER" -ErrorAction SilentlyContinue }
+          git clone --branch spider-save --single-branch $repoUrl "C:\SPIDER" 2>&1 | Write-Host
+          if (-not (Test-Path "C:\SPIDER\.git")) {
+            New-Item -ItemType Directory -Force -Path "C:\SPIDER" | Out-Null
+            Set-Location "C:\SPIDER"
+            git init 2>&1 | Write-Host
+            git remote add origin $repoUrl 2>&1 | Write-Host
+            git checkout -b spider-save 2>&1 | Write-Host
+            $note = "هنا شغلك. اي حاجة تحطها في الفولدر ده بتتحفظ لوحدها على جيت هاب كل 10 دقايق."
+            Set-Content -Path "C:\SPIDER\اقرا-هنا.txt" -Value $note -Encoding utf8BOM
+            git config user.name "SPIDER cloud"
+            git config user.email "spider@users.noreply.github.com"
+            git add -A 2>&1 | Write-Host
+            git commit -m "first save" 2>&1 | Write-Host
+            git push -u origin spider-save 2>&1 | Write-Host
+          }
+          git config --global --add safe.directory "C:/SPIDER"
+          icacls "C:\SPIDER" /grant "Users:(OI)(CI)F" /T | Out-Null
+          if (-not (Test-Path "C:\Users\Public\Desktop\SPIDER")) {
+            cmd /c mklink /J "C:\Users\Public\Desktop\SPIDER" "C:\SPIDER" | Out-Null
+          }
+          Get-ChildItem "C:\SPIDER" -Force | Select-Object -ExpandProperty Name | Write-Host
+          exit 0
+      - name: simulate his work
+        shell: pwsh
+        run: |
+          Set-Content -Path "C:\SPIDER\test-run-${{ github.run_number }}.txt" -Value ("saved at " + (Get-Date -Format o)) -Encoding utf8
+          Write-Host "wrote test file"
+      - name: Auto-save SPIDER files every 10 minutes
+        shell: pwsh
+        run: |
+          $lines = @(
+            '$ErrorActionPreference = "Continue"',
+            'git config --global --add safe.directory "C:/SPIDER"',
+            'Set-Location "C:\SPIDER"',
+            'git config user.name "SPIDER cloud"',
+            'git config user.email "spider@users.noreply.github.com"',
+            'while ($true) {',
+            '  Start-Sleep -Seconds 600',
+            '  try {',
+            '    git add -A 2>&1 | Out-Null',
+            '    $changes = git status --porcelain',
+            '    if ($changes) {',
+            '      git commit -m ("save " + (Get-Date -Format "yyyy-MM-dd HH:mm")) 2>&1 | Out-Null',
+            '      git pull --rebase --autostash origin spider-save 2>&1 | Out-Null',
+            '      git push origin spider-save 2>&1 | Out-Null',
+            '    }',
+            '  } catch { }',
+            '}'
+          )
+          Set-Content -Path "C:\spider-autosave.ps1" -Value ($lines -join "`n") -Encoding utf8BOM
+          Start-Process pwsh -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','C:\spider-autosave.ps1' -WindowStyle Hidden
+          Write-Host "auto-save started, every 10 minutes"
+          exit 0
+      - name: keep alive
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 1500
